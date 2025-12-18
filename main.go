@@ -49,6 +49,7 @@ type ProcessInfo struct {
 	PID      int32
 	Name     string
 	CPUUsage float64
+	MemUsage uint64
 }
 
 // 获取系统CPU使用率
@@ -131,16 +132,23 @@ func getProcessList() []ProcessInfo {
 			cpuUsage = 0
 		}
 
+		memInfo, err := p.MemoryInfo()
+		var memUsage uint64 = 0
+		if err == nil {
+			memUsage = memInfo.RSS
+		}
+
 		processList = append(processList, ProcessInfo{
 			PID:      p.Pid,
 			Name:     name,
 			CPUUsage: cpuUsage,
+			MemUsage: memUsage,
 		})
 	}
 
-	// 按CPU使用率排序
+	// 按内存使用率排序
 	sort.Slice(processList, func(i, j int) bool {
-		return processList[i].CPUUsage > processList[j].CPUUsage
+		return processList[i].MemUsage > processList[j].MemUsage
 	})
 
 	// 只保留前20个进程
@@ -265,7 +273,7 @@ func main() {
 	processTable.SetTitle("进程")
 
 	// 设置表头
-	header := []string{"PID", "名称", "CPU%"}
+	header := []string{"PID", "名称", "CPU%", "内存"}
 	for i, h := range header {
 		processTable.SetCell(0, i, tview.NewTableCell(h).
 			SetTextColor(tcell.ColorGreen).
@@ -369,6 +377,9 @@ func main() {
 				processTable.SetCell(i+1, 1, tview.NewTableCell(p.Name).
 					SetTextColor(tcell.ColorGreen))
 				processTable.SetCell(i+1, 2, tview.NewTableCell(fmt.Sprintf("%.1f", p.CPUUsage)).
+					SetTextColor(tcell.ColorGreen).
+					SetAlign(tview.AlignRight))
+				processTable.SetCell(i+1, 3, tview.NewTableCell(formatBytes(p.MemUsage)).
 					SetTextColor(tcell.ColorGreen).
 					SetAlign(tview.AlignRight))
 			}
