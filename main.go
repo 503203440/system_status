@@ -23,9 +23,7 @@ type SystemStats struct {
 	MemUsage    float64
 	MemTotal    uint64
 	MemUsed     uint64
-	DiskUsage   float64
-	DiskTotal   uint64
-	DiskUsed    uint64
+	DiskInfos   []DiskInfo
 	NetIn       uint64
 	NetOut      uint64
 	SystemInfo  HostInfo
@@ -70,13 +68,45 @@ func getMemoryInfo() (float64, uint64, uint64) {
 	return memInfo.UsedPercent, memInfo.Total, memInfo.Used
 }
 
-// 获取磁盘使用情况
-func getDiskInfo() (float64, uint64, uint64) {
-	diskInfo, err := disk.Usage("C:")
+// DiskInfo 磁盘信息
+type DiskInfo struct {
+	Mountpoint string
+	Usage      float64
+	Total      uint64
+	Used       uint64
+}
+
+// 获取所有磁盘使用情况
+func getAllDiskInfo() []DiskInfo {
+	partitions, err := disk.Partitions(false)
 	if err != nil {
-		return 0, 0, 0
+		return []DiskInfo{}
 	}
-	return diskInfo.UsedPercent, diskInfo.Total, diskInfo.Used
+
+	var diskInfos []DiskInfo
+	for _, p := range partitions {
+		// 跳过虚拟分区和特殊文件系统
+		if p.Fstype == "" || p.Mountpoint == "" {
+			continue
+		}
+
+		usage, err := disk.Usage(p.Mountpoint)
+		if err != nil {
+			continue
+		}
+
+		// 只添加有实际大小的分区
+		if usage.Total > 0 {
+			diskInfos = append(diskInfos, DiskInfo{
+				Mountpoint: p.Mountpoint,
+				Usage:      usage.UsedPercent,
+				Total:      usage.Total,
+				Used:       usage.Used,
+			})
+		}
+	}
+
+	return diskInfos
 }
 
 // 获取网络流量
@@ -306,7 +336,7 @@ func main() {
 	updateStats := func() {
 		cpuUsage := getCPUUsage()
 		memUsage, memTotal, memUsed := getMemoryInfo()
-		diskUsage, diskTotal, diskUsed := getDiskInfo()
+		diskInfos := getAllDiskInfo()
 		netIn, netOut := getNetworkStats()
 		sysInfoData := getSystemInfo()
 		processList := getProcessList()
@@ -337,9 +367,16 @@ func main() {
 		// 更新磁盘状态
 		app.QueueUpdateDraw(func() {
 			diskStatus.Clear()
-			fmt.Fprintf(diskStatus, "\n已用/总量\t使用率\n")
-			fmt.Fprintf(diskStatus, "C:\\ %s / %s\t%.1f%%\n",
-				formatBytes(diskUsed), formatBytes(diskTotal), diskUsage)
+			fmt.Fprintf(diskStatus, "\n挂载点    已用/总量\t 使用率\n")
+			for _, d := range diskInfos {
+				// 对于Linux系统，挂载点可能较长，需要格式化
+				// 使用格式化字符串确保列对齐
+				fmt.Fprintf(diskStatus, "%-10s %s / %s	%.1f%%\n",
+					d.Mountpoint, // 使用左对齐格式化，保证列对齐
+					formatBytes(d.Used),
+					formatBytes(d.Total),
+					d.Usage)
+			}
 			diskStatus.SetTextColor(tcell.ColorGreen)
 		})
 
